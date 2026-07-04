@@ -2,6 +2,7 @@
 let activeTabId = null;
 let activeStartTime = null;
 let currentDomain = null;
+let notificationShownToday = {}; // Track if notification shown today
 
 // Initialize storage
 chrome.runtime.onInstalled.addListener(() => {
@@ -9,6 +10,7 @@ chrome.runtime.onInstalled.addListener(() => {
     tabData: {},
     timeLimits: {} // Format: { "youtube.com": 60, "facebook.com": 30 }
   });
+  console.log('Extension installed/updated');
 });
 
 // Track tab activation
@@ -19,9 +21,14 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
   
   chrome.tabs.get(activeTabId, (tab) => {
     if (tab && tab.url) {
-      const url = new URL(tab.url);
-      currentDomain = url.hostname;
-      checkTimeLimit(currentDomain);
+      try {
+        const url = new URL(tab.url);
+        currentDomain = url.hostname;
+        console.log('Tab activated:', currentDomain);
+        checkTimeLimit(currentDomain);
+      } catch (e) {
+        console.log('Invalid URL:', tab.url);
+      }
     }
   });
 });
@@ -32,9 +39,14 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     saveCurrentTabTime();
     activeStartTime = Date.now();
     
-    const url = new URL(tab.url);
-    currentDomain = url.hostname;
-    checkTimeLimit(currentDomain);
+    try {
+      const url = new URL(tab.url);
+      currentDomain = url.hostname;
+      console.log('URL changed to:', currentDomain);
+      checkTimeLimit(currentDomain);
+    } catch (e) {
+      console.log('Invalid URL:', tab.url);
+    }
   }
 });
 
@@ -51,9 +63,14 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
         activeTabId = tabs[0].id;
         activeStartTime = Date.now();
         if (tabs[0].url) {
-          const url = new URL(tabs[0].url);
-          currentDomain = url.hostname;
-          checkTimeLimit(currentDomain);
+          try {
+            const url = new URL(tabs[0].url);
+            currentDomain = url.hostname;
+            console.log('Window focused:', currentDomain);
+            checkTimeLimit(currentDomain);
+          } catch (e) {
+            console.log('Invalid URL:', tabs[0].url);
+          }
         }
       }
     });
@@ -82,23 +99,28 @@ function saveCurrentTabTime() {
       // Reset daily counter if new day
       const today = new Date().toDateString();
       if (tabData[currentDomain].todayDate !== today) {
-        tabData[currentDomain].todayTime = 0;  //RESET to 0 if not same day
+        tabData[currentDomain].todayTime = 0;
         tabData[currentDomain].todayDate = today;
+        // Reset notification flag for this domain
+        notificationShownToday[currentDomain] = false;
       }
       
       tabData[currentDomain].totalTime += timeSpent;
       tabData[currentDomain].todayTime += timeSpent;
       tabData[currentDomain].lastVisit = Date.now();
       
-      chrome.storage.local.set({ tabData: tabData });
+      console.log(`Saved ${timeSpent}s for ${currentDomain}. Today: ${tabData[currentDomain].todayTime}s`);
       
-      // Check if limit is exceeded
-      if (timeLimits[currentDomain]) {
-        const limitSeconds = timeLimits[currentDomain] * 60;
-        if (tabData[currentDomain].todayTime > limitSeconds) {
-          showLimitNotification(currentDomain, tabData[currentDomain].todayTime, limitSeconds);
+      chrome.storage.local.set({ tabData: tabData }, () => {
+        // Check if limit is exceeded
+        if (timeLimits[currentDomain]) {
+          const limitSeconds = timeLimits[currentDomain] * 60;
+          if (tabData[currentDomain].todayTime > limitSeconds) {
+            console.log(`⚠️ Limit exceeded for ${currentDomain}!`);
+            showLimitNotification(currentDomain, tabData[currentDomain].todayTime, limitSeconds);
+          }
         }
-      }
+      });
     });
   }
 }
@@ -107,9 +129,14 @@ function saveCurrentTabTime() {
 function checkTimeLimit(domain) {
   if (!domain) return;
   
+  console.log('Checking limit for:', domain);
+  
   chrome.storage.local.get(['tabData', 'timeLimits'], (result) => {
     const tabData = result.tabData || {};
     const timeLimits = result.timeLimits || {};
+    
+    console.log('Current limits:', timeLimits);
+    console.log('Current data:', tabData[domain]);
     
     if (timeLimits[domain] && tabData[domain]) {
       const limitSeconds = timeLimits[domain] * 60;
@@ -119,40 +146,111 @@ function checkTimeLimit(domain) {
         tabData[domain].todayTime = 0;
         tabData[domain].todayDate = today;
         chrome.storage.local.set({ tabData: tabData });
+        console.log('Reset daily counter for', domain);
         return;
       }
       
+      console.log(`Time: ${tabData[domain].todayTime}s, Limit: ${limitSeconds}s`);
+      
       if (tabData[domain].todayTime > limitSeconds) {
+        console.log('🚨 LIMIT EXCEEDED! Showing notification...');
         showLimitNotification(domain, tabData[domain].todayTime, limitSeconds);
       }
+    } else {
+      console.log('No limit set for:', domain);
     }
   });
 }
 
-// Show notification
+// Show notification with better error handling
 function showLimitNotification(domain, currentTime, limit) {
   const currentMin = Math.floor(currentTime / 60);
   const limitMin = Math.floor(limit / 60);
   const overBy = currentMin - limitMin;
   
-  chrome.notifications.create({
+  // Check if we already showed notification today for this domain
+  const today = new Date().toDateString();
+  const key = `${domain}_${today}`;
+  
+  if (notificationShownToday[key]) {
+    console.log('Notification already shown today for', domain);
+    return;
+  }
+  
+  console.log('Attempting to show notification...');
+  
+  // Check if notifications permission is granted
+  chrome.permissions.contains({
+    permissions: ['notifications']
+  }, (result) => {
+    console.log('Notification permission:', result);
+    
+    if (!result) {
+      console.log('Requesting notification permission...');
+      chrome.permissions.request({
+        permissions: ['notifications']
+      }, (granted) => {
+        if (granted) {
+          console.log('Permission granted!');
+          sendNotification(domain, currentMin, limitMin, key);
+        } else {
+          console.log('Permission denied!');
+          // Show alert in popup instead
+          showPopupAlert(domain, currentMin, limitMin);
+        }
+      });
+    } else {
+      sendNotification(domain, currentMin, limitMin, key);
+    }
+  });
+}
+
+function sendNotification(domain, currentMin, limitMin, key) {
+  const notificationId = `limit_${Date.now()}`;
+  
+  chrome.notifications.create(notificationId, {
     type: 'basic',
     iconUrl: 'icon.png',
-    title: 'Time Limit Exceeded!',
+    title: '⏰ Time Limit Exceeded!',
     message: `You've spent ${currentMin} minutes on ${domain} today (Limit: ${limitMin}min)`,
     priority: 2,
     buttons: [
       { title: 'Close Tab' },
       { title: 'Ignore' }
     ]
-  }, (notificationId) => {
-    // Store notification ID for handling button clicks
-    chrome.storage.local.set({ lastNotification: notificationId });
+  }, (createdId) => {
+    if (chrome.runtime.lastError) {
+      console.error('Notification error:', chrome.runtime.lastError);
+      // Show fallback alert
+      showPopupAlert(domain, currentMin, limitMin);
+    } else {
+      console.log('Notification created with ID:', createdId);
+      // Mark as shown for today
+      notificationShownToday[key] = true;
+      
+      // Store notification ID for button handling
+      chrome.storage.local.set({ lastNotification: createdId });
+    }
   });
+}
+
+// Fallback: Show alert in popup
+function showPopupAlert(domain, currentMin, limitMin) {
+  chrome.storage.local.set({
+    pendingAlert: {
+      domain: domain,
+      currentMin: currentMin,
+      limitMin: limitMin,
+      timestamp: Date.now()
+    }
+  });
+  console.log('Saved pending alert for popup');
 }
 
 // Handle notification button clicks
 chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) => {
+  console.log('Notification button clicked:', buttonIndex);
+  
   if (buttonIndex === 0) {
     // Close the current tab
     if (activeTabId) {
@@ -161,6 +259,12 @@ chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) =
   }
   
   // Clear notification
+  chrome.notifications.clear(notificationId);
+});
+
+// Handle notification click (body click)
+chrome.notifications.onClicked.addListener((notificationId) => {
+  console.log('Notification clicked:', notificationId);
   chrome.notifications.clear(notificationId);
 });
 
@@ -174,11 +278,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
-// Periodic save (every 10 seconds)
+// Periodic save (every 5 seconds - more frequent for testing)
 setInterval(() => {
   saveCurrentTabTime();
-  activeStartTime = Date.now();
-}, 10000);
+  if (activeStartTime) {
+    activeStartTime = Date.now();
+  }
+}, 5000); // Check every 5 seconds
 
 // Save on suspend
 chrome.runtime.onSuspend.addListener(() => {
@@ -187,8 +293,10 @@ chrome.runtime.onSuspend.addListener(() => {
 
 // Listen for messages from popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  console.log('Message received:', request);
+  
   if (request.action === 'getData') {
-    chrome.storage.local.get(['tabData', 'timeLimits'], (result) => {
+    chrome.storage.local.get(['tabData', 'timeLimits', 'pendingAlert'], (result) => {
       sendResponse(result);
     });
     return true;
@@ -199,6 +307,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const timeLimits = result.timeLimits || {};
       timeLimits[request.domain] = request.minutes;
       chrome.storage.local.set({ timeLimits: timeLimits }, () => {
+        console.log('Limit added:', request.domain, request.minutes);
         sendResponse({ success: true });
       });
     });
@@ -210,8 +319,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const timeLimits = result.timeLimits || {};
       delete timeLimits[request.domain];
       chrome.storage.local.set({ timeLimits: timeLimits }, () => {
+        console.log('Limit removed:', request.domain);
         sendResponse({ success: true });
       });
+    });
+    return true;
+  }
+  
+  if (request.action === 'clearAlert') {
+    chrome.storage.local.remove('pendingAlert', () => {
+      sendResponse({ success: true });
     });
     return true;
   }
