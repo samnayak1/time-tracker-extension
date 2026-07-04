@@ -16,9 +16,12 @@
       border-bottom: 2px solid #4CAF50;
       padding-bottom: 10px;
     }
+    
+    /* Tab view */
     #tab-list {
-      max-height: 400px;
+      max-height: 300px;
       overflow-y: auto;
+      margin-bottom: 10px;
     }
     .tab-item {
       display: flex;
@@ -28,6 +31,7 @@
       background: #f5f5f5;
       border-radius: 4px;
       align-items: center;
+      position: relative;
     }
     .tab-item:hover {
       background: #e8f5e9;
@@ -45,46 +49,163 @@
       color: #4CAF50;
       white-space: nowrap;
     }
+    .tab-limit {
+      font-size: 11px;
+      color: #999;
+      margin-left: 5px;
+    }
+    .limit-warning {
+      color: #f44336 !important;
+    }
     .no-data {
       text-align: center;
       color: #999;
       padding: 20px;
     }
-    .refresh-btn {
+    
+    /* Buttons */
+    .btn-group {
+      display: flex;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+    .btn {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+      flex: 1;
+    }
+    .btn-refresh {
+      background: #4CAF50;
+      color: white;
+    }
+    .btn-refresh:hover {
+      background: #45a049;
+    }
+    .btn-clear {
+      background: #f44336;
+      color: white;
+    }
+    .btn-clear:hover {
+      background: #da190b;
+    }
+    .btn-settings {
+      background: #2196F3;
+      color: white;
+    }
+    .btn-settings:hover {
+      background: #0b7dda;
+    }
+    
+    /* Settings panel */
+    #settings-panel {
+      display: none;
+      background: #f9f9f9;
+      padding: 15px;
+      border-radius: 4px;
+      margin-bottom: 10px;
+      border: 1px solid #ddd;
+    }
+    #settings-panel.active {
+      display: block;
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .setting-row input[type="text"] {
+      flex: 1;
+      padding: 6px 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+    .setting-row input[type="number"] {
+      width: 80px;
+      padding: 6px 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+    .setting-row button {
       background: #4CAF50;
       color: white;
       border: none;
-      padding: 8px 16px;
+      padding: 6px 12px;
       border-radius: 4px;
       cursor: pointer;
-      margin-bottom: 10px;
-      width: 100%;
     }
-    .refresh-btn:hover {
+    .setting-row button:hover {
       background: #45a049;
     }
-    .clear-btn {
+    .setting-row .remove-btn {
+      background: #f44336;
+    }
+    .setting-row .remove-btn:hover {
+      background: #da190b;
+    }
+    .limit-item {
+      background: white;
+      padding: 8px;
+      margin-bottom: 5px;
+      border-radius: 4px;
+      border-left: 3px solid #4CAF50;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .limit-item .remove-btn {
+      background: none;
+      border: none;
+      color: #f44336;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    .limit-item .remove-btn:hover {
+      color: #da190b;
+    }
+    .warning-text {
+      color: #f44336;
+      font-size: 12px;
+      margin-top: 5px;
+    }
+    .badge {
       background: #f44336;
       color: white;
-      border: none;
-      padding: 8px 16px;
-      border-radius: 4px;
-      cursor: pointer;
-      margin-top: 10px;
-      width: 100%;
-    }
-    .clear-btn:hover {
-      background: #da190b;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      margin-left: 5px;
     }
   </style>
 </head>
 <body>
-  <h2>📊 Time Tracker</h2>
-  <button class="refresh-btn" id="refreshBtn">🔄 Refresh</button>
+  <h2>⏱️ Time Tracker</h2>
+  
+  <div class="btn-group">
+    <button class="btn btn-refresh" id="refreshBtn">🔄 Refresh</button>
+    <button class="btn btn-settings" id="settingsBtn">⚙️ Limits</button>
+    <button class="btn btn-clear" id="clearBtn">🗑️ Clear</button>
+  </div>
+  
+  <!-- Settings Panel -->
+  <div id="settings-panel">
+    <h3 style="margin-top:0;">Set Time Limits</h3>
+    <div class="setting-row">
+      <input type="text" id="limitDomain" placeholder="e.g., youtube.com" style="flex:1;">
+      <input type="number" id="limitTime" placeholder="Minutes" min="1" style="width:80px;">
+      <button id="addLimitBtn">Add</button>
+    </div>
+    <div id="limitList"></div>
+    <div class="warning-text">If you reached the time limit for a domain, you'll receive a notification</div>
+  </div>
+  
+
   <div id="tab-list">
     <div class="no-data">Loading...</div>
   </div>
-  <button class="clear-btn" id="clearBtn">🗑️ Clear All Data</button>
   
   <script src="popup.js"></script>
 </body>
