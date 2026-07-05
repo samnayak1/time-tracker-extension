@@ -4,10 +4,13 @@ Track how much time you spend on each website directly in your browser.
 
 ## 📸 Screenshots
 
-![Time Tracker Popup](meta/time-tracker.png)
+![Time Tracker Popup](meta/time-tracker-with-limit-ss.png)
 
 
 ![Set Rate limit](meta/time-limit-setter-ss.png)
+
+
+![Pop up](meta/limit-reached-modal-ss.png)
 
 *The extension popup showing time spent on different websites*
 
